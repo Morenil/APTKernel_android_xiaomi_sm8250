@@ -85,6 +85,8 @@ modules.builtin
 !.mailmap
 !.cocciconfig
 !.clang-format
+!.scmversion
+!.github/
 
 #
 # Generated include files
