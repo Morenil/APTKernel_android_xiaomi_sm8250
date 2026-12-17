@@ -57,7 +57,7 @@ env:
 jobs:
   build:
     name: ${{ github.event.inputs.device }} | ${{ github.event.inputs.target_os }} | ${{ github.event.inputs.variant }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
       DEVICE: ${{ github.event.inputs.device }}
