@@ -29,18 +29,31 @@ munch, pipa, psyche, umi.
 
 ## GitHub Actions
 
-Workflow: `.github/workflows/build.yml` — *Build APTKernel (all devices)*.
+Workflow: `.github/workflows/build.yml` — *Build APTKernel*.
 
-- Manual run: **Actions → Build APTKernel (all devices) → Run workflow**.
-  - `variant=SukiSU`: SukiSU-Nova + SUSFS 2.4.0 inline hooks.
-  - `variant=vanilla`: same kernel without KSU/SUSFS (debug/compare build).
-- The matrix builds all 12 device codenames in parallel.
-- Toolchain: LineageOS `clang-r416183b` + GNU aarch64 binutils.
+- The workflow is **manual only** (no push trigger). Run it from
+  **Actions → Build APTKernel → Run workflow**.
+- Inputs:
+  - `device`: device codename. The full device list is available, but only the
+    codes in `ENABLED_DEVICES` are currently allowed. At the moment
+    `ENABLED_DEVICES` is `munch`; selecting another device fails fast with a
+    "paused" message.
+  - `target_os`: `MIUI` or `AOSP`.
+  - `variant`: `SukiSU` (SukiSU-Nova + SUSFS 2.4.0 inline hooks) or `vanilla`
+    (same kernel without KSU/SUSFS).
+- MIUI builds apply the MIUI panel DTS tweaks in
+  `scripts/ci/patch-miui-dts.sh` and enable the MIUI-specific kernel options
+  that exist in this tree (`STATIC_USERMODEHELPER_PATH=/system/bin/micd`,
+  `CONFIG_XIAOMI_MIUI`, `TASK_DELAY_ACCT`) and disable
+  `SHADOW_CALL_STACK`. AOSP builds leave those out.
+- Toolchain: ZyCromerZ Clang 16 (`LLVM=1`, `LLVM_IAS=1`).
 - `CONFIG_LTO_CLANG` is disabled for CI builds, and
   `CONFIG_LOCALVERSION_AUTO` is disabled so the version string is exact.
-- Artifacts per device: `Kernel_<variant>_<device>_<date>_anykernel3_<CRC>.zip`
+- Artifacts per run: `APTKernel_<OS>_<device>_<variant>_<date>_anykernel3_<CRC>.zip`
   plus `.sha256` and the full `.config`; a separate `buildlog-*` artifact holds
   `build.log` and `out/.config`.
+- To resume other devices, add their codenames (space separated) to
+  `ENABLED_DEVICES` in `.github/workflows/build.yml`.
 
 The AnyKernel3 package contains **only `Image`**. It keeps the boot image's
 existing `dtb`/`dtbo`; it does not write the `dtbo` partition. `ak3/` holds the
