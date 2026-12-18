@@ -326,6 +326,23 @@ uint32_t socinfo_get_version(void);
 uint32_t socinfo_get_raw_id(void);
 char *socinfo_get_build_id(void);
 char *socinfo_get_id_string(void);
+#define HARDWARE_PLATFORM_UNKNOWN 0
+#define HARDWARE_PLATFORM_CMI  1
+#define HARDWARE_PLATFORM_UMI  2
+#define HARDWARE_PLATFORM_LMI  3
+#define HARDWARE_PLATFORM_PIPA  4
+#define HARDWARE_PLATFORM_CAS  7
+#define HARDWARE_PLATFORM_APOLLO  8
+#define HARDWARE_PLATFORM_ALIOTH  9
+#define HARDWARE_PLATFORM_THYME  10
+#define HARDWARE_PLATFORM_ENUMA  11
+#define HARDWARE_PLATFORM_ELISH  12
+#define HARDWARE_PLATFORM_PSYCHE  13
+#define HARDWARE_PLATFORM_MUNCH  15
+#define HARDWARE_PLATFORM_DAGU  16
+
+uint32_t get_hw_version_platform(void);
+
 uint32_t socinfo_get_platform_type(void);
 uint32_t socinfo_get_platform_subtype(void);
 uint32_t socinfo_get_platform_version(void);
