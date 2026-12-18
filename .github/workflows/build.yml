@@ -36,7 +36,7 @@ on:
         type: choice
         options:
           - SukiSU
-          - vanilla
+          - NoKsu
 
 permissions:
   contents: read
@@ -262,7 +262,8 @@ jobs:
           OS_UPPER=$(printf '%s' "$TARGET_OS" | tr '[:lower:]' '[:upper:]')
           case "$VARIANT" in
             SukiSU) VARIANT_NAME="SukiSU-Nova-SUSFS" ;;
-            *)      VARIANT_NAME="NoKernelSU" ;;
+            NoKsu)  VARIANT_NAME="NoKsu" ;;
+            *)      VARIANT_NAME="NoKsu" ;;
           esac
           BASE="APTKernel_${OS_UPPER}_${DEVICE}_${VARIANT_NAME}_${BUILD_DATE}_anykernel3"
           TMP="$RUNNER_TEMP/${BASE}.zip"

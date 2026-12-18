@@ -39,7 +39,7 @@ Workflow: `.github/workflows/build.yml` — *Build APTKernel*.
     `ENABLED_DEVICES` is `munch`; selecting another device fails fast with a
     "paused" message.
   - `target_os`: `MIUI` or `AOSP`.
-  - `variant`: `SukiSU` (SukiSU-Nova + SUSFS 2.4.0 inline hooks) or `vanilla`
+  - `variant`: `SukiSU` (SukiSU-Nova + SUSFS 2.4.0 inline hooks) or `NoKsu`
     (same kernel without KSU/SUSFS).
 - MIUI builds apply the MIUI panel DTS tweaks in
   `scripts/ci/patch-miui-dts.sh` and enable the MIUI-specific kernel options
