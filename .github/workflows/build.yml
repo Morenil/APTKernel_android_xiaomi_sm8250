@@ -235,8 +235,9 @@ jobs:
           rm -rf .ak3pkg dist
           cp -a ak3 .ak3pkg
           rm -f .ak3pkg/anykernel.sh.in .ak3pkg/devices.json
-          mkdir -p .ak3pkg/kernels dist
-          cp out/arch/arm64/boot/Image .ak3pkg/kernels/Image
+          PAYLOAD_OS=$(printf '%s' "$TARGET_OS" | tr '[:upper:]' '[:lower:]')
+          mkdir -p ".ak3pkg/kernels/$PAYLOAD_OS" dist
+          cp out/arch/arm64/boot/Image ".ak3pkg/kernels/$PAYLOAD_OS/Image"
 
           python3 - "$DEVICE" "$VARIANT" "$TARGET_OS" <<'PY'
           import json, sys
@@ -256,7 +257,7 @@ jobs:
           chmod 755 .ak3pkg/anykernel.sh
           chmod 755 .ak3pkg/META-INF/com/google/android/update-binary
           chmod 755 .ak3pkg/tools/*
-          chmod 644 .ak3pkg/kernels/Image
+          chmod 644 ".ak3pkg/kernels/$PAYLOAD_OS/Image"
 
           BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
           OS_UPPER=$(printf '%s' "$TARGET_OS" | tr '[:lower:]' '[:upper:]')
