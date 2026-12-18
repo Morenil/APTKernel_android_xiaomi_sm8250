@@ -46,7 +46,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  KERNEL_SOURCE: ${{ github.workspace }}
+  KERNEL_REPO: Morenil/kernel_xiaomi_sm8250_mod
+  KERNEL_REF: lunar-release
+  KERNEL_SOURCE: ${{ github.workspace }}/kernel_source
   TOOLCHAIN_DIR: ${{ github.workspace }}/.toolchain
   LOCALVERSION_SUFFIX: '-perf-g045c5942d886'
   KSU_VERSION: '35192'
@@ -89,8 +91,63 @@ jobs:
               ;;
           esac
 
-      - name: Checkout kernel source
+      - name: Checkout build scripts
         uses: actions/checkout@v4
+
+      - name: Fetch kernel source
+        run: |
+          set -euo pipefail
+          rm -rf "$KERNEL_SOURCE"
+          mkdir -p "$KERNEL_SOURCE"
+          curl -fL --retry 3 -o /tmp/kernel.tar.gz \
+            "https://codeload.github.com/${KERNEL_REPO}/tar.gz/refs/heads/${KERNEL_REF}"
+          tar -xzf /tmp/kernel.tar.gz -C "$KERNEL_SOURCE" --strip-components=1
+          rm -f /tmp/kernel.tar.gz
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' "$KERNEL_SOURCE/Makefile"
+          df -h /
+
+      - name: Apply SukiSU integration to kernel source
+        run: |
+          set -euo pipefail
+          cp -a drivers/kernelsu "$KERNEL_SOURCE/drivers/kernelsu"
+          mkdir -p "$KERNEL_SOURCE/arch/arm64/configs/vendor/xiaomi"
+          cp arch/arm64/configs/vendor/xiaomi/sukisu.config \
+             "$KERNEL_SOURCE/arch/arm64/configs/vendor/xiaomi/sukisu.config"
+          grep -q 'kernelsu' "$KERNEL_SOURCE/drivers/Makefile" || \
+            printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$KERNEL_SOURCE/drivers/Makefile"
+          grep -q 'drivers/kernelsu/Kconfig' "$KERNEL_SOURCE/drivers/Kconfig" || \
+            sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' "$KERNEL_SOURCE/drivers/Kconfig"
+
+          python3 - "$KERNEL_SOURCE" <<'PY'
+          import sys
+          root = sys.argv[1]
+
+          p = root + '/scripts/Makefile.extrawarn'
+          s = open(p).read()
+          s = s.replace('KBUILD_CFLAGS += -Wno-enum-compare-conditional',
+                        'KBUILD_CFLAGS += $(call cc-disable-warning, enum-compare-conditional)')
+          s = s.replace('KBUILD_CFLAGS += -Wno-enum-enum-conversion',
+                        'KBUILD_CFLAGS += $(call cc-disable-warning, enum-enum-conversion)')
+          if '-Wno-unknown-warning-option' not in s:
+              s = s.replace('KBUILD_CFLAGS += $(call cc-disable-warning, cast-function-type-strict)',
+                            'KBUILD_CFLAGS += $(call cc-disable-warning, cast-function-type-strict)\n'
+                            'KBUILD_CFLAGS += -Wno-unknown-warning-option')
+          open(p, 'w').write(s)
+
+          p = root + '/techpack/audio/asoc/codecs/Kbuild'
+          s = open(p).read()
+          old = ('ifeq ($(CONFIG_MACH_XIAOMI_MUNCH), y)\n'
+                 '\tobj-y\t+= tfa9874/\n'
+                 'else\n'
+                 '\tobj-y\t+= tfa98xx/\n'
+                 'endif')
+          new = ('ifneq ($(CONFIG_MACH_XIAOMI_MUNCH), y)\n'
+                 '\tobj-y\t+= tfa98xx/\n'
+                 'endif')
+          if old in s:
+              s = s.replace(old, new)
+          open(p, 'w').write(s)
+          PY
 
       - name: Install build dependencies
         run: |
@@ -119,11 +176,12 @@ jobs:
 
       - name: Apply MIUI DTS panel patches
         if: env.TARGET_OS == 'MIUI'
-        run: bash scripts/ci/patch-miui-dts.sh .
+        run: bash scripts/ci/patch-miui-dts.sh "$KERNEL_SOURCE"
 
       - name: Configure kernel
         run: |
           set -euo pipefail
+          cd "$KERNEL_SOURCE"
           export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
           MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out LLVM=1 LLVM_IAS=1 CC=clang HOSTCC=clang \
             CROSS_COMPILE=aarch64-linux-gnu- \
@@ -134,10 +192,16 @@ jobs:
           echo "MAKE_ARGS=$MAKE_ARGS" >> "$GITHUB_ENV"
           echo "KCFLAGS=-Wno-error" >> "$GITHUB_ENV"
 
-          make $MAKE_ARGS vendor/kona-perf_defconfig
+          # The upstream tree has newer stable patches; keep the vendor release
+          # string so existing vendor kernel modules keep matching vermagic.
+          sed -i 's/^VERSION = .*/VERSION = 4/' Makefile
+          sed -i 's/^PATCHLEVEL = .*/PATCHLEVEL = 19/' Makefile
+          sed -i 's/^SUBLEVEL = .*/SUBLEVEL = 157/' Makefile
+          rm -f localversion* .version
+          : > .scmversion
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' Makefile
 
-          cat arch/arm64/configs/vendor/xiaomi/sm8250-common.config >> out/.config
-          cat "arch/arm64/configs/vendor/xiaomi/${DEVICE}.config" >> out/.config
+          make $MAKE_ARGS -j"$(nproc)" "${DEVICE}_defconfig"
 
           if [ "$VARIANT" = "SukiSU" ]; then
             cat arch/arm64/configs/vendor/xiaomi/sukisu.config >> out/.config
@@ -153,17 +217,43 @@ jobs:
           if [ "$TARGET_OS" = "MIUI" ]; then
             scripts/config --file out/.config \
               --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
+              -e PERF_CRITICAL_RT_TASK \
+              -e SF_BINDER \
+              -e OVERLAY_FS \
+              -d DEBUG_FS \
+              -e MIGT \
+              -e MIGT_ENERGY_MODEL \
+              -e MIHW \
+              -e PACKAGE_RUNTIME_INFO \
+              -e BINDER_OPT \
+              -e KPERFEVENTS \
+              -e MILLET \
+              -e PERF_HUMANTASK \
               -e XIAOMI_MIUI \
+              -d MI_MEMORY_SYSFS \
               -e TASK_DELAY_ACCT \
+              -e MIUI_ZRAM_MEMORY_TRACKING \
+              -e MI_FRAGMENTION \
+              -e PERF_HELPER \
+              -e BOOTUP_RECLAIM \
+              -e MI_RECLAIM \
+              -e RTMM \
               -d SHADOW_CALL_STACK
           else
             scripts/config --file out/.config -d XIAOMI_MIUI
           fi
 
+          # CPU masks have no default in this tree; avoid interactive prompts.
+          # munch=SM8250: cpu0-3 little, cpu4-6 big, cpu7 prime.
+          scripts/config --file out/.config \
+            --set-val LITTLE_CPU_MASK 15 \
+            --set-val BIG_CPU_MASK 112 \
+            --set-val PRIME_CPU_MASK 128
+
           make $MAKE_ARGS olddefconfig
 
           echo '--- key configs ---'
-          grep -E 'CONFIG_(KSU|KPM|KSU_SUSFS|XIAOMI_MIUI|STATIC_USERMODEHELPER_PATH|LOCALVERSION|THREAD_INFO_IN_TASK|LTO_CLANG|SHADOW_CALL_STACK)' out/.config | head -80
+          grep -E 'CONFIG_(KSU|KPM|KSU_SUSFS|XIAOMI_MIUI|STATIC_USERMODEHELPER_PATH|LOCALVERSION|THREAD_INFO_IN_TASK|LTO_CLANG|SHADOW_CALL_STACK|MILLET)' out/.config | head -80
 
           if [ "$VARIANT" = "SukiSU" ]; then
             grep -q '^CONFIG_KSU=y' out/.config
@@ -179,13 +269,27 @@ jobs:
           if [ "$TARGET_OS" = "MIUI" ]; then
             grep -q '^CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"' out/.config
             grep -q '^CONFIG_XIAOMI_MIUI=y' out/.config
+            grep -q '^CONFIG_MILLET=y' out/.config
           else
             ! grep -q '^CONFIG_XIAOMI_MIUI=y' out/.config
           fi
 
+      - name: Fix codec config.h lookups
+        run: |
+          set -euo pipefail
+          n=0
+          for d in "$KERNEL_SOURCE"/techpack/audio/asoc/codecs/*/; do
+            if [ -f "$d/inc/config.h" ] && [ -d "$d/src" ] && [ ! -f "$d/src/config.h" ]; then
+              cp "$d/inc/config.h" "$d/src/config.h"
+              n=$((n+1))
+            fi
+          done
+          echo "copied $n codec config.h files"
+
       - name: Compile kernel
         run: |
           set -euo pipefail
+          cd "$KERNEL_SOURCE"
           export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
           set +e
           make $MAKE_ARGS -j"$(nproc)" Image 2>&1 | tee build.log
@@ -201,6 +305,7 @@ jobs:
       - name: Verify build
         run: |
           set -euo pipefail
+          cd "$KERNEL_SOURCE"
           KREL=$(strings out/arch/arm64/boot/Image | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}')
           echo "KERNEL_RELEASE=$KREL"
           EXPECTED="4.19.157${LOCALVERSION_SUFFIX}"
@@ -222,6 +327,7 @@ jobs:
           if [ "$TARGET_OS" = "MIUI" ]; then
             grep -q '^CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"' out/.config || { echo 'ERROR: MIUI umh path missing'; exit 1; }
             grep -q '^CONFIG_XIAOMI_MIUI=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
+            grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MILLET config missing'; exit 1; }
           else
             ! grep -q '^CONFIG_XIAOMI_MIUI=y' out/.config || { echo 'ERROR: MIUI config leaked into AOSP'; exit 1; }
           fi
@@ -236,7 +342,7 @@ jobs:
           cp -a ak3 .ak3pkg
           rm -f .ak3pkg/anykernel.sh.in .ak3pkg/devices.json
           mkdir -p .ak3pkg/kernels dist
-          cp out/arch/arm64/boot/Image .ak3pkg/kernels/Image
+          cp "$KERNEL_SOURCE/out/arch/arm64/boot/Image" .ak3pkg/kernels/Image
 
           python3 - "$DEVICE" "$VARIANT" "$TARGET_OS" <<'PY'
           import json, sys
@@ -273,7 +379,7 @@ jobs:
           ZIP="${BASE}_${CRC}.zip"
           mv -f "$TMP" "dist/$ZIP"
           ( cd dist && sha256sum "$ZIP" > "$ZIP.sha256" )
-          cp out/.config "dist/config-${OS_UPPER}-${DEVICE}-${VARIANT}.txt"
+          cp "$KERNEL_SOURCE/out/.config" "dist/config-${OS_UPPER}-${DEVICE}-${VARIANT}.txt"
           echo "ARTIFACT_NAME=APTKernel_${OS_UPPER}_${DEVICE}_${VARIANT_NAME}" >> "$GITHUB_ENV"
           echo "CRC32: $CRC"
           ls -lh "dist/$ZIP"
@@ -292,6 +398,6 @@ jobs:
         with:
           name: buildlog-${{ github.event.inputs.target_os }}-${{ github.event.inputs.device }}-${{ github.event.inputs.variant }}-${{ github.run_number }}
           path: |
-            build.log
-            out/.config
+            ${{ env.KERNEL_SOURCE }}/build.log
+            ${{ env.KERNEL_SOURCE }}/out/.config
           if-no-files-found: warn
