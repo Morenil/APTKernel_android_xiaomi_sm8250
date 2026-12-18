@@ -31,6 +31,13 @@ munch, pipa, psyche, umi.
 
 Workflow: `.github/workflows/build.yml` — *Build APTKernel*.
 
+- The kernel source is downloaded at build time from
+  `Morenil/kernel_xiaomi_sm8250_mod` (branch `lunar-release`); this repository
+  supplies the workflow, `ak3/`, `scripts/ci/`, `drivers/kernelsu/` and
+  `sukisu.config`, which are overlaid onto the fetched tree.
+- The upstream `Makefile` version (`4.19.325`) is rewritten to `4.19.157` so
+  the resulting `4.19.157-perf-g045c5942d886` release string still matches the
+  stock vendor modules.
 - The workflow is **manual only** (no push trigger). Run it from
   **Actions → Build APTKernel → Run workflow**.
 - Inputs:
@@ -62,16 +69,19 @@ AnyKernel3 template, tool binaries, and the per-device/codename lookup table
 
 ## Build order used
 
-1. `vendor/kona-perf_defconfig`
-2. merge `vendor/xiaomi/sm8250-common.config`
-3. merge `vendor/xiaomi/<device>.config`
-4. for `SukiSU`, merge `vendor/xiaomi/sukisu.config`
-5. force `CONFIG_LOCALVERSION="-perf-g045c5942d886"`, disable
-   `LOCALVERSION_AUTO` and `LTO_CLANG`
-6. `make olddefconfig && make Image`
+1. fetch `Morenil/kernel_xiaomi_sm8250_mod@lunar-release`
+2. overlay `drivers/kernelsu`, `drivers/Kconfig`/`drivers/Makefile` entries
+   and `vendor/xiaomi/sukisu.config`
+3. force `Makefile` to `4.19.157`
+4. `make <device>_defconfig`
+5. for `SukiSU`, merge `vendor/xiaomi/sukisu.config`; for `NoKsu`, disable
+   `KSU`, `KSU_SUSFS` and `KPM`
+6. force `CONFIG_LOCALVERSION="-perf-g045c5942d886"`, disable
+   `LOCALVERSION_AUTO` and `LTO_CLANG`, then apply the MIUI options (MIUI
+   builds only) and the SM8250 CPU masks
+7. `make olddefconfig && make Image`
 
 The full commands are in `.github/workflows/build.yml`; the CI step is the
-reference implementation. Version values live in `Makefile` (SUBLEVEL 157) and
-`CONFIG_LOCALVERSION` in the per-platform config fragments. The empty
+reference implementation. The empty
 `.scmversion` file (and the CI `LOCALVERSION=` pass-through) stops setlocalversion
 from appending `+`/`-dirty` when the source is a git checkout.
