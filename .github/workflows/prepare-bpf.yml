@@ -1,0 +1,69 @@
+name: Prepare BPF 5.15 kernel branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: 'Kernel branch to create/update'
+        default: 'bpf-5.15-lunar'
+        required: true
+      mode:
+        description: 'stage: merge | pick'
+        default: 'merge'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      KERNEL_REPO: Morenil/kernel_xiaomi_sm8250_mod
+      TARGET_BRANCH: ${{ inputs.target_branch }}
+    steps:
+      - name: Clone kernel sources with history
+        run: |
+          set -eux
+          git init /tmp/kernel
+          cd /tmp/kernel
+          git config user.email ci@local
+          git config user.name ci
+          git remote add origin "https://x-access-token:${{ secrets.KERNEL_PAT }}@github.com/${KERNEL_REPO}.git"
+          git fetch --filter=blob:none origin lunar-release backport-5.10-bpf
+          git remote add toraidl https://github.com/toraidl/android_kernel_oneplus_sm8250.git
+          git fetch --filter=blob:none --depth=300 toraidl bpf-5.15-backport
+          git rev-parse origin/lunar-release origin/backport-5.10-bpf FETCH_HEAD
+          git log -1 --format='%H %ci %s' origin/lunar-release
+          git log -1 --format='%H %ci %s' origin/backport-5.10-bpf
+
+      - name: Merge BPF 5.10 branch into lunar-release
+        if: inputs.mode == 'merge'
+        run: |
+          set -eux
+          cd /tmp/kernel
+          git checkout -b work origin/lunar-release
+          set +e
+          git merge --no-edit -m "Merge BPF 5.10 backport into lunar-release" origin/backport-5.10-bpf
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "=== MERGE CONFLICTS ==="
+            git diff --name-only --diff-filter=U
+            echo "=== STATUS ==="
+            git status --short | head -120
+            echo "=== DIFF STAT ==="
+            git diff --stat | tail -40
+            exit 1
+          fi
+          echo "=== MERGED CLEANLY ==="
+          git log --oneline -3
+          git diff --stat HEAD~1 | tail -10
+
+      - name: Push prepared branch
+        if: inputs.mode == 'merge'
+        run: |
+          set -eux
+          cd /tmp/kernel
+          git push --force origin HEAD:refs/heads/${TARGET_BRANCH}
