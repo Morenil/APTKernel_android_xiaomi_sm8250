@@ -75,7 +75,7 @@ jobs:
           git grep -l "BPF_MAP_TYPE_RINGBUF" -- include/linux/bpf_types.h
           git grep -l "bpf_loop" -- kernel/bpf/verifier.c || true
           ls net/xdp/xskmap.c
-          ls tools/bpf/resolve_btfids/resolve_btfids.c
+          ls tools/bpf
           git diff --stat origin/lunar-release..HEAD | tail -5
 
       - name: Push prepared branch
