@@ -51,7 +51,7 @@ env:
   KERNEL_SOURCE: ${{ github.workspace }}/kernel_source
   TOOLCHAIN_DIR: ${{ github.workspace }}/.toolchain
   LOCALVERSION_SUFFIX: '-perf-g045c5942d886'
-  KSU_VERSION: '35192'
+  KSU_VERSION: '35198'
   # Only these device codes are currently allowed to build.
   # To resume a paused device, add its code here (space separated).
   ENABLED_DEVICES: 'munch'
@@ -202,6 +202,111 @@ jobs:
           grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' Makefile
 
           make $MAKE_ARGS -j"$(nproc)" "${DEVICE}_defconfig"
+
+          # Apply the source tree's recommended basic optimization configs.
+          # Missing these (MGLRU, simple LMK, schedhorizon, ZRAM/ZSWAP, uclamp,
+          # BBR, ...) causes memory pressure and app jank/crashes on MIUI.
+          scripts/config --file out/.config \
+            -e KALLSYMS \
+            -e KALLSYMS_ALL \
+            -e KPROBES \
+            -e HAVE_KPROBES \
+            -e KPROBE_EVENTS \
+            -e TMPFS_XATTR \
+            -e TMPFS_POSIX_ACL \
+            -e IP_NF_TARGET_TTL \
+            -e IP6_NF_TARGET_HL \
+            -e IP6_NF_MATCH_HL \
+            -e UCLAMP_TASK \
+            -e TCP_CONG_ADVANCED \
+            -e TCP_CONG_BIC \
+            -e TCP_CONG_CUBIC \
+            -e TCP_CONG_WESTWOOD \
+            -e TCP_CONG_HTCP \
+            -e TCP_CONG_HSTCP \
+            -e TCP_CONG_HYBLA \
+            -e TCP_CONG_VEGAS \
+            -e TCP_CONG_NV \
+            -e TCP_CONG_SCALABLE \
+            -e TCP_CONG_LP \
+            -e TCP_CONG_VENO \
+            -e TCP_CONG_YEAH \
+            -e TCP_CONG_ILLINOIS \
+            -e TCP_CONG_DCTCP \
+            -e TCP_CONG_CDG \
+            -e TCP_CONG_BBR \
+            -e DEFAULT_BBR \
+            -e NET_SCHED \
+            -e NET_SCH_HTB \
+            -e NET_SCH_HFSC \
+            -e NET_SCH_PRIO \
+            -e NET_SCH_MULTIQ \
+            -e NET_SCH_RED \
+            -e NET_SCH_SFB \
+            -e NET_SCH_SFQ \
+            -e NET_SCH_TEQL \
+            -e NET_SCH_TBF \
+            -e NET_SCH_CBS \
+            -e NET_SCH_ETF \
+            -e NET_SCH_TAPRIO \
+            -e NET_SCH_GRED \
+            -e NET_SCH_NETEM \
+            -e NET_SCH_DRR \
+            -e NET_SCH_MQPRIO \
+            -e NET_SCH_SKBPRIO \
+            -e NET_SCH_CHOKE \
+            -e NET_SCH_QFQ \
+            -e NET_SCH_CODEL \
+            -e NET_SCH_FQ_CODEL \
+            -e NET_SCH_CAKE \
+            -e NET_SCH_FQ \
+            -e NET_SCH_HHF \
+            -e NET_SCH_PIE \
+            -e NET_SCH_FQ_PIE \
+            -e NET_SCH_INGRESS \
+            -e NET_SCH_PLUG \
+            -e NET_SCH_ETS \
+            -e NET_SCH_FIFO \
+            -e NET_SCH_DEFAULT \
+            -e DEFAULT_FQ \
+            -e MQ_IOSCHED_DEADLINE \
+            -e MQ_IOSCHED_KYBER \
+            -e IOSCHED_BFQ \
+            -e BFQ_GROUP_IOSCHED \
+            -e ENERGY_MODEL \
+            -e CPU_IDLE \
+            -e CPU_IDLE_GOV_MENU \
+            -e CPU_IDLE_GOV_TEO \
+            -e ARM_PSCI_CPUIDLE \
+            -e CPU_FREQ \
+            -e CPU_FREQ_STAT \
+            -e CPU_FREQ_TIMES \
+            -e CPU_FREQ_GOV_POWERSAVE \
+            -e CPU_FREQ_GOV_CONSERVATIVE \
+            -e CPU_FREQ_GOV_USERSPACE \
+            -e CPU_FREQ_GOV_ONDEMAND \
+            -e ZRAM \
+            -e ZSMALLOC \
+            -e ZRAM_WRITEBACK \
+            -e CRYPTO_LZ4 \
+            -e CRYPTO_LZ4HC \
+            -e CRYPTO_LZ4K \
+            -e CRYPTO_LZ4KD \
+            -e CRYPTO_ZSTD \
+            -e CRYPTO_842 \
+            -e CRYPTO_LZO \
+            -e CRYPTO_DEFLATE \
+            -e ZRAM_DEF_COMP_LZ4KD \
+            -e SWAP \
+            -e ZSWAP \
+            -e ANDROID_SIMPLE_LMK \
+            -e CPU_FREQ_GOV_SCHEDHORIZON \
+            -e CPU_FREQ_DEFAULT_GOV_SCHEDHORIZON \
+            --set-val LITTLE_CPU_MASK 15 \
+            --set-val BIG_CPU_MASK 112 \
+            --set-val PRIME_CPU_MASK 128 \
+            -e LRU_GEN \
+            -e LRU_GEN_ENABLED
 
           if [ "$VARIANT" = "SukiSU" ]; then
             cat arch/arm64/configs/vendor/xiaomi/sukisu.config >> out/.config

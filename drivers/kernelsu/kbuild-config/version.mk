@@ -8,7 +8,7 @@ REPO_NAME   := SukiSU
 REPO_BRANCH := builtin
 
 # Fixed identity for reproducible, offline in-tree builds.
-KSU_VERSION      := 35192
+KSU_VERSION      := 35198
 KSU_VERSION_FULL := v3.0.0-r1-5803ed42@builtin
 $(info -- $(REPO_NAME) version: $(KSU_VERSION) [$(KSU_VERSION_FULL)])
 
