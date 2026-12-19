@@ -9,7 +9,7 @@ on:
         required: true
       mode:
         description: 'stage: merge | pick'
-        default: 'merge'
+        default: 'pick'
         required: true
 
 permissions:
@@ -23,6 +23,9 @@ jobs:
       KERNEL_REPO: Morenil/kernel_xiaomi_sm8250_mod
       TARGET_BRANCH: ${{ inputs.target_branch }}
     steps:
+      - name: Checkout helper patches
+        uses: actions/checkout@v4
+
       - name: Clone kernel sources with history
         run: |
           set -eux
@@ -31,12 +34,10 @@ jobs:
           git config user.email ci@local
           git config user.name ci
           git remote add origin "https://x-access-token:${{ secrets.KERNEL_PAT }}@github.com/${KERNEL_REPO}.git"
-          git fetch origin lunar-release backport-5.10-bpf
+          git fetch origin lunar-release backport-5.10-bpf bpf-5.15-lunar
           git remote add toraidl https://github.com/toraidl/android_kernel_oneplus_sm8250.git
           git fetch --depth=300 toraidl bpf-5.15-backport
-          git rev-parse origin/lunar-release origin/backport-5.10-bpf FETCH_HEAD
-          git log -1 --format='%H %ci %s' origin/lunar-release
-          git log -1 --format='%H %ci %s' origin/backport-5.10-bpf
+          git rev-parse origin/lunar-release origin/backport-5.10-bpf origin/bpf-5.15-lunar FETCH_HEAD
 
       - name: Merge BPF 5.10 branch into lunar-release
         if: inputs.mode == 'merge'
@@ -71,15 +72,69 @@ jobs:
           git commit --no-edit
           echo "=== MERGED ==="
           git log --oneline -3
-          echo "=== BPF feature sanity ==="
-          git grep -l "BPF_MAP_TYPE_RINGBUF" -- include/linux/bpf_types.h
-          git grep -l "bpf_loop" -- kernel/bpf/verifier.c || true
-          ls net/xdp/xskmap.c
-          ls tools/bpf
-          git diff --stat origin/lunar-release..HEAD | tail -5
+
+      - name: Cherry-pick 5.15 BPF series
+        if: inputs.mode == 'pick'
+        run: |
+          set -eux
+          cd /tmp/kernel
+          git checkout -b work origin/bpf-5.15-lunar
+          COMMITS="6be66199fa c1a1f1f53c cf2fe149c3 8124d7bab7 d0c75cd017 7245218463 12a2830933 c9c5f86562 ed67907188 109d2537ea 155e358650 eaa8651975 a359bf3152 5c0381dcaa a4d8e9b2dd 2d5a6c02d0 cb59acea0c 7889ad7967 7bd65dd42b d2c8ac53d6 0afd7e3039 4992223e17 c86bf7e2d1 0dbeb666d2 d678aab683 72b0ea6be0 0fc1961bf4 504892f8f7 38f4a552d6 693515efa4"
+          PATCHDIR="$GITHUB_WORKSPACE/.github/bpf"
+          for c in $COMMITS; do
+            echo "===== cherry-pick $c ====="
+            if git cherry-pick -x "$c" >/tmp/pick.log 2>&1; then
+              echo "OK $c"
+              continue
+            fi
+            echo "CONFLICT $c"
+            tail -60 /tmp/pick.log
+            echo "--- conflicted files ---"
+            git diff --name-only --diff-filter=U
+            case "$c" in
+              109d2537ea)
+                git checkout --ours -- include/linux/sched.h kernel/fork.c || true
+                git apply "$PATCHDIR/resolve-109d.patch"
+                git add include/linux/sched.h kernel/fork.c
+                ;;
+              0afd7e3039)
+                git checkout --ours -- kernel/sys.c
+                python3 - <<'PY'
+          p = 'kernel/sys.c'
+          s = open(p).read()
+          old = '\t    !strncmp(current->comm, "netd", 4)) {\n\t\tstrcpy(tmp.release, "5.10.240");'
+          new = '\t    !strncmp(current->comm, "netd", 4) ||\n\t    !strncmp(current->comm, "uprobestats", 11)) {\n\t\tstrcpy(tmp.release, "5.15.136");'
+          assert old in s, 'sys.c fake-uname context not found'
+          open(p, 'w').write(s.replace(old, new, 1))
+          PY
+                git add kernel/sys.c
+                ;;
+              c86bf7e2d1)
+                git checkout --ours -- kernel/bpf/cgroup.c
+                git apply "$PATCHDIR/resolve-c86.patch"
+                git add kernel/bpf/cgroup.c
+                ;;
+              38f4a552d6)
+                git cherry-pick --abort || true
+                git show --format= "$c" -- drivers/power/reset/msm-poweroff.c | git apply
+                git add drivers/power/reset/msm-poweroff.c
+                git commit -C "$c" --no-edit
+                continue
+                ;;
+              *)
+                echo "UNRESOLVED CONFLICT in $c"
+                exit 1
+                ;;
+            esac
+            GIT_EDITOR=true git cherry-pick --continue || { echo "CONTINUE FAILED $c"; exit 1; }
+          done
+          echo "=== PICKED ==="
+          git log --oneline -8
+          grep -n "5.15.136\|uprobestats" kernel/sys.c
+          ls net/xdp/xskmap.c tools/bpf/resolve_btfids/main.c
 
       - name: Push prepared branch
-        if: inputs.mode == 'merge'
+        if: inputs.mode == 'merge' || inputs.mode == 'pick'
         run: |
           set -eux
           cd /tmp/kernel
